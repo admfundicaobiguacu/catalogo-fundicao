@@ -4,11 +4,14 @@ cd "$(dirname "$0")/.."
 repo="$PWD"
 scratch="$(mktemp -d)"
 server_pid=
+rpc_pid=
 cleanup() {
-  if [[ -n "$server_pid" ]]; then
-    kill -- "-$server_pid" 2>/dev/null || true
-    wait "$server_pid" 2>/dev/null || true
-  fi
+  for pid in "$server_pid" "$rpc_pid"; do
+    if [[ -n "$pid" ]]; then
+      kill -- "-$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
   rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -19,7 +22,7 @@ export npm_config_cache="${npm_config_cache:-${TMPDIR:-/tmp}/fundicao-npm-cache}
 origin="http://127.0.0.1:${B2B_TEST_PORT:-8788}"
 wrangler=(npm exec --yes --package=wrangler@4.170.0 -- wrangler)
 
-node --test tests/b2b-api.test.mjs
+node --test tests/*.test.mjs
 mkdir "$scratch/public"
 cp -R assets css js revendedores produtos-para-tumulos index.html robots.txt sitemap.xml "$scratch/public/"
 cp -R functions revendedores "$scratch/"
@@ -63,3 +66,55 @@ with open(sys.argv[1], encoding="utf-8") as output:
 assert records[0]["results"] == [{"n": 4}], records
 print("D1 local: 4 referências persistidas por requisições reais do Chromium")
 PY
+
+cp -R "$repo/ops" "$scratch/"
+cp "$repo/tests/fixtures/private-caller.mjs" "$scratch/"
+cat > lookup.json <<'JSON'
+{
+  "name": "fundicao-crm-lookup-local",
+  "main": "ops/b2b/private-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "B2B_CRM_LOOKUP_ENABLED": "true" },
+  "d1_databases": [{
+    "binding": "B2B_DB",
+    "database_name": "fundicao-b2b-local-test",
+    "database_id": "00000000-0000-4000-8000-000000000001"
+  }]
+}
+JSON
+cat > caller.json <<'JSON'
+{
+  "name": "fundicao-crm-caller-local",
+  "main": "private-caller.mjs",
+  "compatibility_date": "2026-11-01",
+  "services": [
+    { "binding": "PRIVATE_LOOKUP", "service": "fundicao-crm-lookup-local", "entrypoint": "CrmLookup" },
+    { "binding": "PRIVATE_HTTP", "service": "fundicao-crm-lookup-local" }
+  ]
+}
+JSON
+"${wrangler[@]}" d1 execute B2B_DB --local --persist-to "$scratch/state" \
+  --command "INSERT INTO b2b_attributions(reference_code,gclid,landing_page,cta_source) VALUES ('B2B-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA','SYNTHETIC_F4_RPC','/revendedores/','hero');" >/dev/null
+rpc_port="$((${B2B_TEST_PORT:-8788} + 1))"
+rpc="http://127.0.0.1:$rpc_port"
+setsid "${wrangler[@]}" dev -c caller.json -c lookup.json --ip 127.0.0.1 --port "$rpc_port" \
+  --persist-to "$scratch/state" > "$scratch/rpc.log" 2>&1 &
+rpc_pid=$!
+for ((attempt=1; attempt<=30; attempt++)); do
+  if curl --noproxy '*' -fsS "$rpc/" > "$scratch/rpc.json" 2>/dev/null; then break; fi
+  if ! kill -0 "$rpc_pid" 2>/dev/null || ((attempt == 30)); then
+    cat "$scratch/rpc.log"
+    exit 1
+  fi
+  sleep 1
+done
+test "$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' "$rpc/http")" = 404
+python3 - "$scratch/rpc.json" <<'PYRPC'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as output:
+    assert json.load(output) == {"gclid": "SYNTHETIC_F4_RPC"}
+print("Wrangler local: service binding RPC com D1 funciona; fetch do Worker privado retorna 404")
+PYRPC

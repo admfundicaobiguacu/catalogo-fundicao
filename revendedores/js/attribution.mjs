@@ -77,6 +77,13 @@ function expireAttribution() {
 
 // A integração de consentimento chama este método após cada decisão e ao voltar pelo histórico.
 window.setB2BAttributionConsent = granted => {
+  if (granted !== true && granted !== false) {
+    clearTimeout(expiryTimer);
+    attribution = undefined;
+    consentGranted = false;
+    for (const cancel of pending.values()) cancel();
+    return;
+  }
   const params = consumeLandingUrl();
   consentGranted = granted === true;
   if (!consentGranted) {
