@@ -84,6 +84,15 @@ cat > lookup.json <<'JSON'
   }]
 }
 JSON
+cat > executor.json <<'JSON'
+{
+  "name": "fundicao-crm-executor-local",
+  "main": "ops/b2b/executor-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false
+}
+JSON
 cat > caller.json <<'JSON'
 {
   "name": "fundicao-crm-caller-local",
@@ -91,7 +100,9 @@ cat > caller.json <<'JSON'
   "compatibility_date": "2026-11-01",
   "services": [
     { "binding": "PRIVATE_LOOKUP", "service": "fundicao-crm-lookup-local", "entrypoint": "CrmLookup" },
-    { "binding": "PRIVATE_HTTP", "service": "fundicao-crm-lookup-local" }
+    { "binding": "PRIVATE_HTTP", "service": "fundicao-crm-lookup-local" },
+    { "binding": "EXECUTOR", "service": "fundicao-crm-executor-local", "entrypoint": "CrmExecutor" },
+    { "binding": "EXECUTOR_HTTP", "service": "fundicao-crm-executor-local" }
   ]
 }
 JSON
@@ -99,7 +110,7 @@ JSON
   --command "INSERT INTO b2b_attributions(reference_code,gclid,landing_page,cta_source) VALUES ('B2B-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA','SYNTHETIC_F4_RPC','/revendedores/','hero');" >/dev/null
 rpc_port="$((${B2B_TEST_PORT:-8788} + 1))"
 rpc="http://127.0.0.1:$rpc_port"
-setsid "${wrangler[@]}" dev -c caller.json -c lookup.json --ip 127.0.0.1 --port "$rpc_port" \
+setsid "${wrangler[@]}" dev -c caller.json -c lookup.json -c executor.json --ip 127.0.0.1 --port "$rpc_port" \
   --persist-to "$scratch/state" > "$scratch/rpc.log" 2>&1 &
 rpc_pid=$!
 for ((attempt=1; attempt<=30; attempt++)); do
@@ -118,3 +129,7 @@ with open(sys.argv[1], encoding="utf-8") as output:
     assert json.load(output) == {"gclid": "SYNTHETIC_F4_RPC"}
 print("Wrangler local: service binding RPC com D1 funciona; fetch do Worker privado retorna 404")
 PYRPC
+
+test "$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' "$rpc/executor-http")" = 404
+test "$(curl --noproxy '*' -fsS "$rpc/executor")" = '{"state":"disabled"}'
+printf '%s\n' "Wrangler local: executor privado retorna HTTP 404 e RPC desativado por padrão"

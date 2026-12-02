@@ -1,0 +1,13 @@
+{
+  "name": "b2b-crm-lookup",
+  "main": "../private-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "B2B_CRM_LOOKUP_ENABLED": "false" },
+  "d1_databases": [{
+    "binding": "B2B_DB",
+    "database_name": "replace-with-verified-attribution-d1",
+    "database_id": "00000000-0000-4000-8000-000000000002"
+  }]
+}

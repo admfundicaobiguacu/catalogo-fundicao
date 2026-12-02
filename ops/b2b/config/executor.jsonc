@@ -1,0 +1,24 @@
+{
+  "name": "b2b-crm-executor",
+  "main": "../executor-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "B2B_EXECUTOR_MODE": "disabled",
+    "B2B_RUN_ENABLED": "false",
+    "B2B_SHEET_WRITER_ENABLED": "false",
+    "B2B_DIAGNOSTIC_ENABLED": "false",
+    "B2B_SOURCE_PAUSED": "false"
+  },
+  "d1_databases": [{
+    "binding": "B2B_OPS_DB",
+    "database_name": "replace-with-operational-ledger",
+    "database_id": "00000000-0000-4000-8000-000000000001"
+  }],
+  "services": [{
+    "binding": "B2B_PRIVATE_LOOKUP",
+    "service": "b2b-crm-lookup",
+    "entrypoint": "CrmLookup"
+  }]
+}

@@ -8,7 +8,7 @@ export const ADS_HEADERS = Object.freeze([
 ]);
 const WINDOW_MS = 90 * 86400000;
 
-function eligible(lead, now) {
+export function eligible(lead, now) {
   if (lead.campaign !== CRM_CAMPAIGN || lead.qualified !== true || lead.exportAuthorized !== true) return false;
   if (lead.error) throw new Error(lead.error);
   const utc = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
