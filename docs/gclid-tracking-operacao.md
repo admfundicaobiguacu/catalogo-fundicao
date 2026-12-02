@@ -1,5 +1,7 @@
 # Operação do GCLID Tracking v1.0.0
 
+As evidências manuais da Fase 3 e o roteiro comercial estão na [Fase 4](gclid-tracking-fase4.md).
+
 ## Funcionamento e consentimento
 
 A landing page de revendedores inicia sem consentimento para esta finalidade. A integração aprovada de consentimento deve chamar `window.setB2BAttributionConsent(true)` após o carregamento do módulo e em cada visita em que a autorização estiver vigente. A revogação chama a mesma função com `false`, remove a atribuição da sessão e cancela requisições em andamento no navegador. Um POST já concluído pode ter gravado um registro antes da revogação. O procedimento de privacidade precisa cobrir essa situação.
