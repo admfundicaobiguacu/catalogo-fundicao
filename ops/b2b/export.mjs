@@ -12,10 +12,10 @@ const TRANSITIONS = {
   accepted: []
 };
 
-async function fingerprint(key, gclid) {
+export async function fingerprint(key, value) {
   const algorithm = { name: "HMAC", hash: "SHA-256" };
   const secret = await crypto.subtle.importKey("raw", key, algorithm, false, ["sign"]);
-  const bytes = await crypto.subtle.sign("HMAC", secret, new TextEncoder().encode(gclid));
+  const bytes = await crypto.subtle.sign("HMAC", secret, new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 

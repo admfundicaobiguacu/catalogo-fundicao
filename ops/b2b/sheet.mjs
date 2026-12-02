@@ -31,7 +31,11 @@ export function mapSheetRows(values, mapping) {
 
 // tokenProvider obtains a Sheets read-only token from the approved runtime identity.
 export async function readCrmLeads(config, tokenProvider, request = fetch) {
-  const { spreadsheetId, range, mapping } = config;
+  return mapSheetRows(await readSheetValues(config, tokenProvider, request), config.mapping);
+}
+
+export async function readSheetValues(config, tokenProvider, request = fetch) {
+  const { spreadsheetId, range } = config;
   if (typeof spreadsheetId !== "string" || !/^[A-Za-z0-9_-]{10,128}$/.test(spreadsheetId)
       || typeof range !== "string" || !range || range.length > 200) {
     throw new Error("unconfirmed_sheet_configuration");
@@ -44,6 +48,7 @@ export async function readCrmLeads(config, tokenProvider, request = fetch) {
     const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}`);
     url.searchParams.set("majorDimension", "ROWS");
     url.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
+    url.searchParams.set("dateTimeRenderOption", "SERIAL_NUMBER");
     const response = await request(url, {
       headers: { Authorization: `Bearer ${token}` },
       redirect: "error",
@@ -57,5 +62,5 @@ export async function readCrmLeads(config, tokenProvider, request = fetch) {
   if (!Array.isArray(data?.values) || data.values.some(row => !Array.isArray(row))) {
     throw new Error("unconfirmed_sheet_schema");
   }
-  return mapSheetRows(data.values, mapping);
+  return data.values;
 }
