@@ -80,9 +80,16 @@ export async function transitionExport(ledger, orderId, from, to) {
 
 // Only a prepared or reconciled/rejected attempt can be reconstructed for dispatch.
 // Re-read the D1 value under the same authorization and verify it has not changed.
-export async function recoverConversion(orderId, { lookup, ledger, hmacKey }) {
+export async function recoverConversion(orderId, { lookup, ledger, hmacKey, lead, now = Date.now() }) {
   const record = await ledger.getByOrderId(orderId);
   if (!record || !["prepared", "rejected"].includes(record.state)) throw new Error("not_dispatchable");
+  if (lead?.qualified !== true || lead.exportAuthorized !== true || lead.id !== record.leadId) {
+    throw new Error("export_not_authorized");
+  }
+  if (normalizeReference(lead.reference) !== record.reference
+      || conversionTime(lead.qualifiedAt, now) !== record.timestamp) {
+    throw new Error("lead_changed");
+  }
   const attribution = await lookup.lookup(record.reference);
   if (!(hmacKey instanceof Uint8Array) || hmacKey.length < 32
       || typeof attribution?.gclid !== "string" || !GCLID.test(attribution.gclid)

@@ -1,5 +1,5 @@
 export function createLedger(db) {
-  const fields = `order_id AS orderId, action_id AS actionId, customer_id AS customerId,
+  const fields = `order_id AS orderId, action_id AS actionId, customer_id AS customerId, lead_id AS leadId,
     reference_code AS reference, conversion_time AS timestamp, click_fingerprint AS fingerprint, state`;
   return {
     get: (actionId, leadId) => db.prepare(`

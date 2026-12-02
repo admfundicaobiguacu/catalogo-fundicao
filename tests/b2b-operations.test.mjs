@@ -105,7 +105,11 @@ test("exportação sintética com uma reserva concorrente, estados auditáveis e
   await assert.rejects(recoverConversion(first.orderId, options), /not_dispatchable/);
   await assert.rejects(transitionExport(ledger, first.orderId, "uncertain", "submitted"), /invalid_transition/);
   await transitionExport(ledger, first.orderId, "uncertain", "rejected");
-  assert.deepEqual(await recoverConversion(first.orderId, options), first.conversion);
+  await assert.rejects(recoverConversion(first.orderId, { ...options, lead: { ...lead, exportAuthorized: false } }),
+    /export_not_authorized/);
+  await assert.rejects(recoverConversion(first.orderId, { ...options, lead: { ...lead, reference: OTHER } }),
+    /lead_changed/);
+  assert.deepEqual(await recoverConversion(first.orderId, { ...options, lead }), first.conversion);
   await transitionExport(ledger, first.orderId, "rejected", "submitted");
   await transitionExport(ledger, first.orderId, "submitted", "accepted");
   await assert.rejects(recoverConversion(first.orderId, options), /not_dispatchable/);
