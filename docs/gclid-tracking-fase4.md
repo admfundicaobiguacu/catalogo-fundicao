@@ -1,5 +1,7 @@
 # GCLID Tracking v1.0.0 — integração comercial e segurança
 
+A [Fase 5](gclid-tracking-fase5.md) atualiza o contrato da planilha e define o Data Manager com Sheets como canal único. Esta página registra o desenho e as evidências da Fase 4.
+
 ## Fase 3 — evidência manual informada pelo proprietário
 
 Homologação do Preview da Fase 2, com referência no commit `eaf15c0`. Os resultados abaixo foram reportados pelo proprietário. Os testes automatizados desta branch são locais e independentes dessa validação.
