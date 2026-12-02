@@ -1,5 +1,7 @@
 # GCLID Tracking v1.0.0 — compatibilidade PT-BR
 
+O executor privado e suas instruções de configuração estão na [Fase 6B.1](gclid-tracking-fase6b1.md).
+
 ## Evidências operacionais informadas
 
 O proprietário alterou a frequência do Google Ads Data Manager de Diário para Não programado e preservou a conexão. A execução prevista para 03/12/2026 desapareceu do histórico. As sete execuções anteriores apresentavam zero linhas importadas e zero erros.
