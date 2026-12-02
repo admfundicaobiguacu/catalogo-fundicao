@@ -8,71 +8,141 @@ const REQUEST_TIMEOUT_MS = 650;
 const pending = new Map();
 let consentGranted = false;
 let attribution;
+let expiryTimer;
+let landingProcessed = false;
 
-function readAttribution() {
-  const params = new URLSearchParams(location.search);
-  if (params.has("gclid")) {
-    const [gclid, duplicate] = params.getAll("gclid");
-    if (duplicate !== undefined || !GCLID.test(gclid)) return undefined;
-    const fields = { gclid };
-    for (const key of UTM_FIELDS) {
-      const values = params.getAll(key);
-      if (values.length === 1 && UTM.test(values[0])) fields[key] = values[0];
-    }
-    return { fields, capturedAt: Date.now() };
-  }
+function expired(record) {
+  const age = Date.now() - record.capturedAt;
+  return !Number.isFinite(record.capturedAt) || age < 0 || age >= MAX_AGE_MS;
+}
 
+function saveAttribution(record) {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
-    if (!saved || !Number.isFinite(saved.capturedAt) || saved.capturedAt > Date.now()
-        || Date.now() - saved.capturedAt >= MAX_AGE_MS
-        || typeof saved.fields?.gclid !== "string" || !GCLID.test(saved.fields.gclid)) {
-      return undefined;
-    }
-    const fields = { gclid: saved.fields.gclid };
-    for (const key of UTM_FIELDS) {
-      if (typeof saved.fields[key] === "string" && UTM.test(saved.fields[key])) {
-        fields[key] = saved.fields[key];
-      }
-    }
-    return { fields, capturedAt: saved.capturedAt };
+    if (record) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(record));
+    else sessionStorage.removeItem(STORAGE_KEY);
   } catch {
-    return undefined;
+    // Sem armazenamento disponível, a captura vale apenas no documento atual.
   }
 }
 
-// A integração de consentimento precisa chamar este método em cada página.
-window.setB2BAttributionConsent = granted => {
-  consentGranted = granted === true;
-  attribution = consentGranted ? (attribution ?? readAttribution()) : undefined;
+function readSavedAttribution() {
   try {
-    if (attribution) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(attribution));
-    else sessionStorage.removeItem(STORAGE_KEY);
+    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
+    if (saved && !expired(saved) && typeof saved.fields?.gclid === "string"
+        && GCLID.test(saved.fields.gclid)) {
+      const fields = { gclid: saved.fields.gclid };
+      for (const key of UTM_FIELDS) {
+        if (typeof saved.fields[key] === "string" && UTM.test(saved.fields[key])) {
+          fields[key] = saved.fields[key];
+        }
+      }
+      return { fields, capturedAt: saved.capturedAt };
+    }
   } catch {
-    // A atribuição da página atual ainda pode funcionar sem sessionStorage.
+    // Descarte também dados locais corrompidos.
   }
+  saveAttribution(undefined);
+}
+
+function consumeLandingUrl() {
+  if (landingProcessed) return;
+  landingProcessed = true;
+  const url = new URL(location.href);
+  const params = new URLSearchParams(url.search);
+  if (!["gclid", ...UTM_FIELDS].some(key => params.has(key))) return;
+  for (const key of ["gclid", ...UTM_FIELDS]) url.searchParams.delete(key);
+  try {
+    history.replaceState(history.state, "", url);
+  } catch {
+    // A URL só pode ser consumida uma vez neste documento, mesmo sem replaceState.
+  }
+  return params;
+}
+
+function clearAttribution() {
+  clearTimeout(expiryTimer);
+  attribution = undefined;
+  saveAttribution(undefined);
+  for (const cancel of pending.values()) cancel();
+}
+
+function expireAttribution() {
+  if (!attribution) return;
+  if (expired(attribution)) clearAttribution();
+  else {
+    clearTimeout(expiryTimer);
+    expiryTimer = setTimeout(expireAttribution, MAX_AGE_MS - (Date.now() - attribution.capturedAt));
+  }
+}
+
+// A integração de consentimento chama este método após cada decisão e ao voltar pelo histórico.
+window.setB2BAttributionConsent = granted => {
+  const params = consumeLandingUrl();
+  consentGranted = granted === true;
   if (!consentGranted) {
-    for (const cancel of pending.values()) cancel();
+    clearAttribution();
+    return;
   }
+
+  expireAttribution();
+  if (attribution) return;
+  const saved = readSavedAttribution();
+  if (!params?.has("gclid")) attribution = saved;
+  else {
+    const [gclid, duplicate] = params.getAll("gclid");
+    if (duplicate === undefined && GCLID.test(gclid)) {
+      const navigation = performance.getEntriesByType("navigation")[0]?.type;
+      if (saved?.fields.gclid === gclid) attribution = saved;
+      else if (navigation !== "reload" && navigation !== "back_forward") {
+        const fields = { gclid };
+        for (const key of UTM_FIELDS) {
+          const values = params.getAll(key);
+          if (values.length === 1 && UTM.test(values[0])) fields[key] = values[0];
+        }
+        attribution = { fields, capturedAt: Date.now() };
+      }
+    }
+  }
+  saveAttribution(attribution);
+  expireAttribution();
 };
+
+function pruneSavedAttribution() {
+  if (attribution) expireAttribution();
+  else readSavedAttribution();
+}
+
+pruneSavedAttribution();
+document.addEventListener("visibilitychange", pruneSavedAttribution);
+window.addEventListener("pageshow", pruneSavedAttribution);
+window.addEventListener("pagehide", () => {
+  // Uma página restaurada pelo histórico precisa de nova confirmação do consentimento.
+  clearTimeout(expiryTimer);
+  attribution = undefined;
+  consentGranted = false;
+  for (const cancel of pending.values()) cancel();
+});
 
 async function trackClick(event) {
   const link = event.currentTarget;
   const source = link.dataset.cta;
-  if (!consentGranted || !attribution || Date.now() - attribution.capturedAt >= MAX_AGE_MS
-      || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
       || event.shiftKey || event.altKey || link.target !== "_blank" || !CTA_SOURCES.includes(source)) {
     return;
   }
 
+  if (pending.has(link)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
+
+  expireAttribution();
+  if (!consentGranted || !attribution) return;
+
   const original = link.href;
   const whatsapp = new URL(original);
   if (whatsapp.origin !== "https://wa.me" || !whatsapp.searchParams.has("text")) return;
-
-  if (pending.has(link)) {
-    event.preventDefault();
-    return;
-  }
 
   // Reserve a aba durante o gesto do usuário. Se o navegador bloquear, o link segue nativo.
   let tab;
@@ -113,6 +183,7 @@ async function trackClick(event) {
       signal: controller.signal
     }).then(response => response.status === 201 ? response.json() : null);
     const result = await Promise.race([request, fallback]);
+    expireAttribution();
     if (!cancelled && typeof result?.reference_code === "string"
         && REFERENCE_CODE.test(result.reference_code)) {
       whatsapp.searchParams.set("text", whatsapp.searchParams.get("text") + "\n\nReferência: " + result.reference_code);
@@ -128,5 +199,5 @@ async function trackClick(event) {
 }
 
 for (const link of document.querySelectorAll("a[data-cta]")) {
-  link.addEventListener("click", trackClick);
+  link.addEventListener("click", trackClick, { capture: true });
 }

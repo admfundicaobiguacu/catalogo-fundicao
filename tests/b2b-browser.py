@@ -1,6 +1,7 @@
 """Chromium regressions. Only the loopback Pages server receives network traffic."""
 import re
 import sys
+import traceback
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from playwright.sync_api import Error, expect, sync_playwright
@@ -170,6 +171,7 @@ def fallbacks(browser):
     popup_click(page, destinations, link)
     assert len(requests) == first_request + 1
     assert len(destinations) == first_destination + 1
+    duplicate_events = len(events(page, "whatsapp_click"))
     assert len(held_routes) == 1
     try:
         held_routes[0].abort()
@@ -177,6 +179,7 @@ def fallbacks(browser):
         # O AbortController pode já ter encerrado a requisição.
         pass
     context.unroute(API)
+    assert duplicate_events == 1, f"GA4: {duplicate_events} eventos para um acionamento aceito"
 
     visit(page, {"gclid": GCLID}, True)
     page.evaluate("window.open = () => null")
@@ -186,6 +189,95 @@ def fallbacks(browser):
     assert not errors, errors
     context.close()
     print("Chromium: fallback sem consentimento, gclid ausente/inválido, revogação, expiração, falha, timeout, duplicidade e popup bloqueado")
+
+
+def session_age(browser):
+    context, page, destinations, errors = setup(browser)
+    page.clock.install()
+    query = {"gclid": GCLID, "utm_campaign": "sintetico", "view": "catalogo"}
+    visit(page, query, True)
+    key = STORAGE
+    original = page.evaluate("key => JSON.parse(sessionStorage.getItem(key))", key)
+    assert original and original["fields"]["gclid"] == GCLID
+    page.clock.fast_forward(10 * 60 * 1000)
+    page.reload()
+    page.evaluate("window.setB2BAttributionConsent(true)")
+    assert page.evaluate("key => JSON.parse(sessionStorage.getItem(key))", key) == original, (
+        "Recarregar a mesma entrada renovou a atribuição"
+    )
+    visit(page, query, True)
+    assert page.evaluate("key => JSON.parse(sessionStorage.getItem(key))", key) == original
+    page.clock.fast_forward(20 * 60 * 1000)
+    assert page.evaluate("key => sessionStorage.getItem(key)", key) is None
+    assert parse_qs(urlsplit(page.url).query) == {"view": ["catalogo"]}
+    page.reload()
+    page.evaluate("window.setB2BAttributionConsent(true)")
+    assert page.evaluate("key => sessionStorage.getItem(key)", key) is None
+    popup_click(page, destinations, page.locator('a[data-cta="hero"]'))
+
+    visit(page, {"gclid": GCLID}, True)
+    page.goto(BASE + "/produtos-para-tumulos/")
+    assert page.evaluate("key => sessionStorage.getItem(key)", key)
+    page.clock.fast_forward(30 * 60 * 1000)
+    visit(page)
+    assert page.evaluate("key => sessionStorage.getItem(key)", key) is None
+    assert not errors, errors
+    context.close()
+    print("Chromium: expiração sem renovação, limpeza automática e fallback pós-reload")
+
+
+def consent_navigation(browser):
+    context, page, destinations, errors = setup(browser)
+    visit(page, {"gclid": GCLID}, True)
+    assert page.evaluate("key => sessionStorage.getItem(key)", STORAGE)
+    page.goto(BASE + "/produtos-para-tumulos/")
+    visit(page)
+    popup_click(page, destinations, page.locator('a[data-cta="hero"]'))
+    page.evaluate("window.setB2BAttributionConsent(true)")
+    assert page.evaluate("key => sessionStorage.getItem(key)", STORAGE)
+    page.evaluate("""() => {
+      window.fetch = (_, options) => new Promise(resolve => {
+        window.pendingSignal = options.signal;
+        window.finishSyntheticPost = resolve;
+      });
+      const link = document.querySelector('a[data-cta="hero"]');
+      link.addEventListener("click", () => {
+        window.setB2BAttributionConsent(false);
+        window.finishSyntheticPost(new Response(JSON.stringify({
+          reference_code: "B2B-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }), {status: 201}));
+      }, {once: true});
+    }""")
+    popup_click(page, destinations, page.locator('a[data-cta="hero"]'))
+    assert page.evaluate("window.pendingSignal.aborted")
+    assert page.evaluate("key => sessionStorage.getItem(key)", STORAGE) is None
+    page.evaluate("window.setB2BAttributionConsent(true)")
+    assert page.evaluate("key => sessionStorage.getItem(key)", STORAGE) is None
+
+    visit(page, {"gclid": GCLID}, True)
+    page.evaluate("window.setB2BAttributionConsent(false)")
+    page.evaluate("window.setB2BAttributionConsent(true)")
+    assert page.evaluate("key => sessionStorage.getItem(key)", STORAGE) is None, (
+        "A URL restaurou o GCLID apagado após revogação"
+    )
+    page.goto(BASE + "/")
+    page.go_back()
+    page.wait_for_function("typeof window.setB2BAttributionConsent === 'function'")
+    page.evaluate("window.setB2BAttributionConsent(true)")
+    assert page.evaluate("key => sessionStorage.getItem(key)", STORAGE) is None
+    visit(page, {"gclid": GCLID}, True)
+    # Simule o ciclo da página em cache e a limpeza da sessão pelo CMP em outra página.
+    page.evaluate("""key => {
+      dispatchEvent(new PageTransitionEvent("pagehide", {persisted: true}));
+      sessionStorage.removeItem(key);
+      dispatchEvent(new PageTransitionEvent("pageshow", {persisted: true}));
+    }""", STORAGE)
+    popup_click(page, destinations, page.locator('a[data-cta="hero"]'))
+    page.evaluate("window.setB2BAttributionConsent(true)")
+    assert page.evaluate("key => sessionStorage.getItem(key)", STORAGE) is None
+    assert not errors, errors
+    context.close()
+    print("Chromium: navegação B2C/raiz, renovação explícita de consentimento e revogação durante POST")
 
 
 def regressions(browser):
@@ -222,5 +314,10 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path="/usr/bin/chromium")
     real_persistence(browser, mobile=False)
     real_persistence(browser, mobile=True)
-    fallbacks(browser)
-    regressions(browser)
+    failures = []
+    for check in (fallbacks, session_age, consent_navigation, regressions):
+        try:
+            check(browser)
+        except AssertionError:
+            failures.append(traceback.format_exc())
+    assert not failures, "\n".join(failures)
