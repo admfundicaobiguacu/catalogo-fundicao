@@ -1,0 +1,25 @@
+{
+  "name": "b2b-crm-executor-homologation",
+  "main": "../executor-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "B2B_EXECUTOR_MODE": "homologation",
+    "B2B_RUN_ENABLED": "false",
+    "B2B_SHEET_WRITER_ENABLED": "false",
+    "B2B_DIAGNOSTIC_ENABLED": "false",
+    "B2B_SOURCE_PAUSED": "false",
+    "B2B_EXPORT_VALUE": "0",
+    "B2B_EXPORT_CURRENCY": "BRL"
+  },
+  "d1_databases": [{
+    "binding": "B2B_OPS_DB",
+    "database_name": "replace-with-disposable-synthetic-ledger",
+    "database_id": "00000000-0000-4000-8000-000000000003"
+  }],
+  "services": [
+    { "binding": "B2B_PRIVATE_LOOKUP", "service": "replace-with-synthetic-lookup", "entrypoint": "CrmLookup" },
+    { "binding": "B2B_SHEETS_FIXTURE", "service": "replace-with-synthetic-sheets" }
+  ]
+}
