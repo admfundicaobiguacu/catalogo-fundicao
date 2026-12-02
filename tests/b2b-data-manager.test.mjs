@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { issueLeadId, mapCrmV2, readCrmV2, sheetsSerialToUtc } from "../ops/b2b/crm-v2.mjs";
-import { ADS_ACCOUNT, ADS_HEADERS, prepareDataManagerRow } from "../ops/b2b/data-manager.mjs";
+import { ADS_ACCOUNT, prepareDataManagerRow } from "../ops/b2b/data-manager.mjs";
 import { ACTION_ID, ACTION_NAME } from "../ops/b2b/export.mjs";
 import { createLedger } from "../ops/b2b/ledger.mjs";
 import { createAdsSheetWriter } from "../ops/b2b/sheet-writer.mjs";
@@ -11,7 +11,7 @@ import {
   createSheetDeliveryStore, publishDataManagerRow, reconcileSheetPublication,
   recordAdsOutcome, reviewLeadPublication, withdrawSheetPublication
 } from "../ops/b2b/sheet-delivery.mjs";
-import { HEADERS, crmRow, GCLID, ID, REFERENCE, serial } from "./fixtures/crm-v2.mjs";
+import { HEADERS, OUTPUT_HEADERS, crmRow, GCLID, ID, REFERENCE, serial } from "./fixtures/crm-v2.mjs";
 
 function fixture(t) {
   const sqlite = new DatabaseSync(":memory:");
@@ -40,7 +40,7 @@ function fixture(t) {
 }
 
 function fakeSheets({ enabled = true, failAfterWrite = false } = {}) {
-  const cells = new Map([["A1:F1", ADS_HEADERS]]);
+  const cells = new Map([["A1:F1", OUTPUT_HEADERS]]);
   const calls = [];
   const writer = createAdsSheetWriter({ enabled, spreadsheetId: "synthetic_sheet" },
     async () => "synthetic_token", async (url, options) => {
@@ -117,6 +117,25 @@ test("campanha, qualificação, autorização vigente e datas são gates antes d
   assert.deepEqual(row.row, [GCLID, ACTION_NAME, lead.qualifiedAt, 0, "BRL", row.orderId]);
   assert.equal((await prepareDataManagerRow(lead, options)).orderId, row.orderId);
   assert.deepEqual(await prepareDataManagerRow({ ...lead, id: "LEAD-SYNTHETIC-02" }, options), { state: "review" });
+});
+
+test("publicador exige os seis cabeçalhos PT-BR exatos e na ordem confirmada", async t => {
+  const { options } = fixture(t);
+  const { writer, cells, calls } = fakeSheets();
+  await writer.checkHeaders();
+
+  const [gclid, name, time, value, currency, id] = OUTPUT_HEADERS;
+  const invalid = [
+    ["GCLID", "Conversion Name", "Conversion Time", "Conversion Value", "Conversion Currency", "Order ID"],
+    [gclid, name, time, value, currency],
+    [gclid, time, name, value, currency, id],
+    [gclid, name, time, value, currency, currency]
+  ];
+  for (const headers of invalid) {
+    cells.set("A1:F1", headers);
+    await assert.rejects(publishDataManagerRow(ID, { ...options, writer }), /unconfirmed_output_headers/);
+  }
+  assert.equal(calls.includes("PUT"), false);
 });
 
 test("publicação RAW é idempotente, respeita fórmulas e distingue importação e aceite", async t => {

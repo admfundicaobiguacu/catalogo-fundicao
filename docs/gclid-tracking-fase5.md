@@ -1,5 +1,7 @@
 # GCLID Tracking v1.0.0 — CRM V2 e Data Manager
 
+O contrato de saída vigente está na [Fase 6A](gclid-tracking-fase6a.md). As etapas abaixo preservam o histórico da migração e o procedimento de rollback.
+
 ## Contrato do CRM
 
 O proprietário confirmou a localidade `pt_BR` e o fuso `America/Sao_Paulo` da planilha **Fundicao_Biguacu_CRM_B2B_V2**. O Worker lê somente `'Controle Comercial'!A1:U1000`, com valores não formatados e datas seriais. A fixture tem as 21 posições e os oito cabeçalhos fornecidos. Os nomes das outras 13 colunas são placeholders sintéticos, pois não foram informados e não são lidos pelo adaptador.
@@ -21,7 +23,7 @@ A conversão usa o calendário do Sheets com origem em 1899-12-30 e o histórico
 
 ## Saída e estados
 
-A aba existente **Conversões Google Ads** recebe `GCLID`, `Conversion Name`, `Conversion Time`, `Conversion Value`, `Conversion Currency` e `Order ID`. O adaptador exige esses seis cabeçalhos em A1:F1, na ordem indicada. Confirme os rótulos existentes com o proprietário. Se diferirem, preserve-os e revise o mapeamento antes do corte. A data exportada é UTC ISO 8601 com `Z`. Valor numérico e moeda precisam de configuração aprovada. Os valores sintéticos de teste não são uma decisão comercial.
+A aba existente **Conversões Google Ads** usa os seis cabeçalhos PT-BR definidos na [Fase 6A](gclid-tracking-fase6a.md). O adaptador os exige em A1:F1 na ordem indicada. A data exportada é UTC ISO 8601 com `Z`. Valor numérico e moeda precisam de configuração aprovada. Os valores sintéticos de teste não são uma decisão comercial.
 
 A ação alvo é **Lead B2B Qualificado**, ID `7895065089`, inicialmente secundária. A conta consultada é `9080776492`. Confirme no Ads qual conta é proprietária da ação, inclusive se houver acompanhamento de conversões entre contas. Se a propriedade divergir, revise a configuração antes de habilitar. O único canal proposto é Data Manager integrado ao Sheets. Nenhum cliente `UploadClickConversions` ou importador API foi implementado. Se futuramente aprovado outro canal, a referência fornecida orienta novas implementações offline via API à Data Manager API desde 15/06/2026.
 
@@ -51,9 +53,9 @@ Antes de habilitar, confirme que a identidade de escrita pode atuar no arquivo e
 O diagnóstico informado é de 1.500 fórmulas entre as linhas 2 e 501, com 1.497 contendo textos fixos incrementados, além de não verificarem autorização e deduplicação. As fórmulas foram preservadas durante esta fase.
 
 1. Com autorização específica para a migração, mantenha fonte Data Manager e publicador desativados. Confirme a planilha, aba, colunas de fórmula, cinco cabeçalhos existentes e F vazia. Faça snapshot versionado do intervalo de destino, incluindo fórmulas exatas, valores, cabeçalhos, formatação e proteções necessárias para recuperação. Guarde cópia privada cifrada e checksum fora do GitHub. Não crie outra planilha.
-2. Teste restauração em fixture local antes do corte. Bloqueie alterações concorrentes e salve a versão de corte. Limpe somente o intervalo de fórmulas previamente inventariado e aprovado, preservando os cabeçalhos existentes. Acrescente `Order ID` em F1 somente se estiver livre. Se encontrar fórmulas, valores ou cabeçalhos fora do inventário, interrompa.
+2. Teste restauração em fixture local antes do corte. Bloqueie alterações concorrentes e salve a versão de corte. Limpe somente o intervalo de fórmulas previamente inventariado e aprovado, preservando os cabeçalhos existentes. Na migração histórica, F1 foi acrescentada como `ID da conversão`. Se encontrar fórmulas, valores ou cabeçalhos fora do inventário, interrompa.
 3. Confirme os seis cabeçalhos esperados e slots vazios. Homologue com fonte desconectada, dados sintéticos e destino de teste aprovado. Em produção futura, habilite separadamente o publicador isolado, revise as linhas efetivas com autorização atual e só então autorize a fonte. Preserve identificadores, fingerprints, reservas e histórico do ledger.
-4. **Rollback:** pause Data Manager e publicador e aguarde trabalhos pendentes. Reconcilie pedidos publicados ou já importados. Retire apenas linhas do Worker identificadas por `Order ID` e hash, restaure o intervalo original e os cabeçalhos a partir do snapshot e confira fórmulas, dimensões e checksum. Remova F1 somente se a migração o acrescentou e estiver autorizado. Mantenha a fonte antiga desconectada porque as fórmulas antigas continuam inadequadas. O rollback da planilha não desfaz conversões aceitas. Não apague o ledger para recomeçar.
+4. **Rollback:** pause Data Manager e publicador e aguarde trabalhos pendentes. Reconcilie pedidos publicados ou já importados. Retire apenas linhas do Worker identificadas por `Order ID` e hash, restaure o intervalo original e os cabeçalhos a partir do snapshot e confira fórmulas, dimensões e checksum. Remova F1 somente se a migração o acrescentou e estiver autorizado. Mantenha a conexão preservada em Não programado e sem execução manual, pois as fórmulas antigas continuam inadequadas. O rollback da planilha não desfaz conversões aceitas. Não apague o ledger para recomeçar.
 
 ## Homologação do Data Manager
 

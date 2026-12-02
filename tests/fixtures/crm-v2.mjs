@@ -20,3 +20,9 @@ export function crmRow() {
     19: "Sim", 20: serial("2026-12-01T09:45:00")
   });
 }
+
+// Independent fixture of the confirmed output tab contract.
+export const OUTPUT_HEADERS = Object.freeze([
+  "GCLID", "Nome da conversão", "Data e hora da conversão",
+  "Valor da conversão", "Moeda da conversão", "ID da conversão"
+]);

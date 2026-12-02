@@ -3,7 +3,8 @@ import { CRM_CAMPAIGN } from "./crm-v2.mjs";
 
 export const ADS_ACCOUNT = "9080776492";
 export const ADS_HEADERS = Object.freeze([
-  "GCLID", "Conversion Name", "Conversion Time", "Conversion Value", "Conversion Currency", "Order ID"
+  "GCLID", "Nome da conversão", "Data e hora da conversão",
+  "Valor da conversão", "Moeda da conversão", "ID da conversão"
 ]);
 const WINDOW_MS = 90 * 86400000;
 
